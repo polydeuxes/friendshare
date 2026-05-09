@@ -1,0 +1,79 @@
+# 2222 = SFTP / SSHFS
+# 8080 = Filebrowser
+
+services:
+  friendshare-wg:
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: friendshare-wg
+    cap_add:
+      - NET_ADMIN
+#      - SYS_MODULE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ${USERDIR}/friendshare/wg:/config
+      - /lib/modules:/lib/modules:ro
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    restart: unless-stopped
+
+  friendshare-sftp:
+    image: lscr.io/linuxserver/openssh-server:latest
+    container_name: friendshare-sftp
+    network_mode: "service:friendshare-wg"
+    depends_on:
+      - friendshare-wg
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=${TZ}
+      - USER_NAME=shareuser
+# Public key handled by bootstrap
+#      - PUBLIC_KEY=${FRIEND_SSH_PUBLIC_KEY}
+      - PASSWORD_ACCESS=false
+      - SUDO_ACCESS=false
+      # 2222 = SFTP / SSHFS
+      - LISTEN_PORT=2222
+    volumes:
+      - ${USERDIR}/friendshare/sftp/config:/config
+      - /data/shared:/share/readonly:ro
+      - /data/dropbox/friendshare:/share/dropbox:rw
+    restart: unless-stopped
+
+  friendshare-filebrowser:
+    image: filebrowser/filebrowser:latest
+    container_name: friendshare-filebrowser
+    network_mode: "service:friendshare-wg"
+    depends_on:
+      - friendshare-wg
+    user: "1000:1000"
+    command:
+      - --address
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --root
+      - /share
+      - --noauth
+    volumes:
+      - /data/shared:/share/readonly:ro
+      - /data/dropbox/friendshare:/share/dropbox:rw
+      - ${USERDIR}/friendshare/filebrowser/database:/database
+      - ${USERDIR}/friendshare/filebrowser/config:/config
+    restart: unless-stopped
+
+  friendshare-rclone:
+    image: rclone/rclone:latest
+    container_name: friendshare-rclone
+    network_mode: "service:friendshare-wg"
+    depends_on:
+      - friendshare-wg
+    entrypoint: ["sleep", "infinity"]
+    volumes:
+      - ${USERDIR}/friendshare/rclone:/config/rclone
+      - ${USERDIR}/friendshare/ssh:/ssh:ro
+      # Shared read-only data
+      - /data/friendshare/readonly:/data/shared:ro
+      # Writable friend dropbox
+      - /data/friendshare/dropbox:/data/dropbox/friendshare:rw
+    restart: unless-stopped
